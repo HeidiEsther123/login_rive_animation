@@ -13,6 +13,50 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+
+    void _showForgotPasswordDialog() {
+    final resetCtrl = TextEditingController(text: emailCtrl.text.trim());
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Recuperar contraseña'),
+        content: TextField(
+          controller: resetCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Correo'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () async {
+              final email = resetCtrl.text.trim();
+              Navigator.pop(dialogContext);
+
+              try {
+                await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+              } catch (_) {
+                // Se ignora a propósito: no revelamos si el correo existe (OWASP)
+              }
+
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.',
+                  ),
+                ),
+              );
+            },
+            child: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+  }
 //control para mostrar la contraseña/ocultar la contraseña
    bool _isObsure = true;
 
@@ -39,25 +83,25 @@ final passCtrl=TextEditingController();//pregunta de examen: ¿para que sirve el
 //final cvvCtrl=TextEditingController(); 
 
 //4.2 Errores para mostrar en la UI
-String? emailError;
-String? passError;
+//String? emailError;
+//String? passError;
 
 //5.2 Variable para mostrar el CircularProgressIndicator mientras carga
 bool _isLoading = false;
 
  // 4.3 Validadores
-  bool isValidEmail(String email) {
-    final re = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
-    return re.hasMatch(email);
-  }
+ // bool isValidEmail(String email) {
+  //  final re = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+ //   return re.hasMatch(email);
+  //}
 
-  bool isValidPassword(String pass) {
+  //bool isValidPassword(String pass) {
     // mínimo 8, una mayúscula, una minúscula, un dígito y un especial
-    final re = RegExp(
-      r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$',
-    );
-    return re.hasMatch(pass);
-  }
+   // final re = RegExp(
+   //   r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$',
+    //);
+  //  return re.hasMatch(pass);
+ // }
   //4.4 Dar acción al botón
   //5.3 Convertir _onLogin en asíncrono (Future<void> ... async)
 
@@ -257,10 +301,13 @@ void initState() {
                 SizedBox(height: 10),
                 SizedBox(
                   width: screenSize.width,
-                  child: const Text(
-                    "Forgot Password?",
-                    textAlign: TextAlign.right,
-                    style: TextStyle(decoration: TextDecoration.underline),
+                  child: GestureDetector(
+                    onTap: _showForgotPasswordDialog,
+                    child: const Text(
+                      "Forgot Password?",
+                      textAlign: TextAlign.right,
+                      style: TextStyle(decoration: TextDecoration.underline),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
