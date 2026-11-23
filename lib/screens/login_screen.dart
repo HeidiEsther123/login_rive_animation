@@ -89,7 +89,7 @@ final passCtrl=TextEditingController();//pregunta de examen: ¿para que sirve el
 //5.2 Variable para mostrar el CircularProgressIndicator mientras carga
 bool _isLoading = false;
 
- // 4.3 Validadores
+ //  4.3 Validadores
  // bool isValidEmail(String email) {
   //  final re = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
  //   return re.hasMatch(email);
