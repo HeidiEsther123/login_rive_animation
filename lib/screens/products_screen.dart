@@ -63,7 +63,21 @@ class ProductsScreen extends StatelessWidget {
             itemCount: products.length,
             itemBuilder: (context, index) {
               final product = products[index];
+              final imageUrl = product['imageUrl'] as String?;
+
               return ListTile(
+                leading: SizedBox(
+                  width: 60,
+                  height: 60,
+                  child: imageUrl == null || imageUrl.isEmpty
+                      ? const Icon(Icons.image)
+                      : Image.network(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stack) =>
+                              const Icon(Icons.image_not_supported),
+                        ),
+                ),
                 title: Text(product['name'].toString()),
                 subtitle: Text(
                   '${product['category']?['category'] ?? 'Sin categoría'} · Stock: ${product['stock']}',
