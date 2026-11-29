@@ -4,27 +4,218 @@ import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'login_screen.dart';
 
-class ProductsScreen extends StatelessWidget {
+class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
 
-  // 6.1 Parámetro clave: URL base de la API de Spring Boot (puerto 8090)
-  // - Web / iOS Simulator / macOS: usar http://localhost:8090
-  // - Emulador Android: cambiar localhost por 10.0.2.2 (http://10.0.2.2:8090)
-  // - Celular físico: usar la IP de tu computadora (ej. http://192.168.1.X:8090)
+  @override
+  State<ProductsScreen> createState() => _ProductsScreenState();
+}
+
+class _ProductsScreenState extends State<ProductsScreen> {
+  // 6.1 URL base de la API de Spring Boot (emulador Android)
   static const String baseUrl = 'http://10.0.2.2:8090';
 
-  // 6.2 Función para pedir la lista de productos al endpoint GET /products
+  late Future<List<dynamic>> _future;
+  String _query = '';
+  String _selectedCategory = 'Todas';
+
+  @override
+  void initState() {
+    super.initState();
+    _future = fetchProducts();
+  }
+
+  // 6.2 Pedir la lista de productos al endpoint GET /products
   Future<List<dynamic>> fetchProducts() async {
     final response = await http.get(Uri.parse('$baseUrl/products'));
-
     if (response.statusCode == 200) {
-      return jsonDecode(response.body);
-    } else {
-      throw Exception('Error al cargar productos de la API');
+      return jsonDecode(response.body) as List<dynamic>;
+    }
+    throw Exception('Error ${response.statusCode}');
+  }
+
+  // Reintentar o recargar: vuelve a disparar la petición
+  void _retry() {
+    setState(() {
+      _future = fetchProducts();
+    });
+  }
+
+  void _showMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  String _categoryOf(dynamic product) =>
+      product['category']?['category']?.toString() ?? 'Sin categoría';
+
+  // POST (crear) si id es null, PUT (editar) si trae id
+  Future<bool> _sendProduct(int? id, Map<String, dynamic> body) async {
+    final uri = Uri.parse(
+      id == null ? '$baseUrl/products' : '$baseUrl/products/$id',
+    );
+    final headers = {'Content-Type': 'application/json'};
+    final encoded = jsonEncode(body);
+
+    try {
+      final response = id == null
+          ? await http.post(uri, headers: headers, body: encoded)
+          : await http.put(uri, headers: headers, body: encoded);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return true;
+      }
+      _showMessage('Error al guardar (${response.statusCode})');
+      return false;
+    } catch (_) {
+      _showMessage('Servidor no disponible');
+      return false;
     }
   }
 
-  // 6.3 y 6.4 Dibujar la respuesta con FutureBuilder
+  // Formulario para crear o editar
+  Future<void> _openForm([dynamic product]) async {
+    final isEdit = product != null;
+
+    final nameCtrl = TextEditingController(
+      text: isEdit ? product['name'].toString() : '',
+    );
+    final catCtrl = TextEditingController(
+      text: isEdit
+          ? (product['category']?['categoryId'] ?? product['categoryId'])
+              .toString()
+          : '',
+    );
+    final priceCtrl = TextEditingController(
+      text: isEdit ? product['price'].toString() : '',
+    );
+    final stockCtrl = TextEditingController(
+      text: isEdit ? product['stock'].toString() : '',
+    );
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(isEdit ? 'Editar producto' : 'Nuevo producto'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Nombre'),
+              ),
+              TextField(
+                controller: catCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'ID de categoría'),
+              ),
+              TextField(
+                controller: priceCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Precio'),
+              ),
+              TextField(
+                controller: stockCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Stock'),
+              ),
+  
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final name = nameCtrl.text.trim();
+              final categoryId = int.tryParse(catCtrl.text.trim());
+              final price = double.tryParse(priceCtrl.text.trim());
+              final stock = int.tryParse(stockCtrl.text.trim());
+
+              if (name.isEmpty ||
+                  categoryId == null ||
+                  price == null ||
+                  stock == null) {
+                _showMessage('Revisa nombre, categoría, precio y stock');
+                return;
+              }
+
+              
+              final body = <String, dynamic>{
+                'name': name,
+                'categoryId': categoryId,
+                'price': price,
+                'stock': stock,
+                'active': isEdit ? (product['active'] ?? true) : true,
+                'imageUrl': isEdit ? product['imageUrl'] : null,
+              };
+
+              final id = isEdit ? product['productId'] as int : null;
+              final ok = await _sendProduct(id, body);
+              if (ok && dialogContext.mounted) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true) _retry();
+  }
+
+  // DELETE con confirmación
+  Future<void> _confirmDelete(dynamic product) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar producto'),
+        content: Text('¿Seguro que quieres eliminar ${product['name']}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Eliminar', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      final response = await http.delete(
+        Uri.parse('$baseUrl/products/${product['productId']}'),
+      );
+      if (response.statusCode == 200 && response.body == 'true') {
+        _showMessage('Producto eliminado');
+        _retry();
+      } else {
+        _showMessage('No se pudo eliminar el producto');
+      }
+    } catch (_) {
+      _showMessage('Servidor no disponible');
+    }
+  }
+
+  Future<void> _logout() async {
+    await FirebaseAuth.instance.signOut();
+    if (!context.mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -34,61 +225,225 @@ class ProductsScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Cerrar sesión',
-            onPressed: () async {
-              await FirebaseAuth.instance.signOut();
-              if (!context.mounted) return;
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
-              );
-            },
+            onPressed: _logout,
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Nuevo producto',
+        onPressed: () => _openForm(),
+        child: const Icon(Icons.add),
+      ),
       body: FutureBuilder<List<dynamic>>(
-        future: fetchProducts(),
+        future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return _ServerError(onRetry: _retry);
           }
 
-          final products = snapshot.data ?? [];
+          final all = snapshot.data ?? [];
+          final categories = [
+            'Todas',
+            ...{for (final p in all) _categoryOf(p)},
+          ];
 
-          return ListView.builder(
-            itemCount: products.length,
-            itemBuilder: (context, index) {
-              final product = products[index];
-              final imageUrl = product['imageUrl'] as String?;
+          final products = all.where((p) {
+            final matchesName = p['name']
+                .toString()
+                .toLowerCase()
+                .contains(_query.toLowerCase());
+            final matchesCategory = _selectedCategory == 'Todas' ||
+                _categoryOf(p) == _selectedCategory;
+            return matchesName && matchesCategory;
+          }).toList();
 
-              return ListTile(
-                leading: SizedBox(
-                  width: 60,
-                  height: 60,
-                  child: imageUrl == null || imageUrl.isEmpty
-                      ? const Icon(Icons.image)
-                      : Image.network(
-                          imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stack) =>
-                              const Icon(Icons.image_not_supported),
+          return Column(
+            children: [
+              // Buscador
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: TextField(
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar producto',
+                    prefixIcon: const Icon(Icons.search),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              // Filtros por categoría
+              SizedBox(
+                height: 56,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  children: [
+                    for (final c in categories)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(c),
+                          selected: _selectedCategory == c,
+                          onSelected: (_) =>
+                              setState(() => _selectedCategory = c),
                         ),
+                      ),
+                  ],
                 ),
-                title: Text(product['name'].toString()),
-                subtitle: Text(
-                  '${product['category']?['category'] ?? 'Sin categoría'} · Stock: ${product['stock']}',
-                ),
-                trailing: Text('\$${product['price']}'),
-              );
-            },
+              ),
+              // Catálogo
+              Expanded(
+                child: products.isEmpty
+                    ? const Center(
+                        child: Text('No hay productos con ese filtro'),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: products.length,
+                        itemBuilder: (context, index) {
+                          final product = products[index];
+                          return _ProductCard(
+                            product: product,
+                            onEdit: () => _openForm(product),
+                            onDelete: () => _confirmDelete(product),
+                          );
+                        },
+                      ),
+              ),
+            ],
           );
         },
       ),
     );
   }
 }
-// 6.5
+
+// Tarjeta de producto: imagen, nombre, categoría, stock, precio y acciones
+class _ProductCard extends StatelessWidget {
+  const _ProductCard({
+    required this.product,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final dynamic product;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final imageUrl = product['imageUrl'] as String?;
+    final stock = (product['stock'] as num?)?.toInt() ?? 0;
+    final price = (product['price'] as num?)?.toDouble() ?? 0;
+    final category =
+        product['category']?['category']?.toString() ?? 'Sin categoría';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 70,
+                height: 70,
+                child: imageUrl == null || imageUrl.isEmpty
+                    ? const Icon(Icons.image, size: 36)
+                    : Image.network(
+                        imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) =>
+                            const Icon(Icons.image_not_supported),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    product['name'].toString(),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(category, style: const TextStyle(color: Colors.grey)),
+                  const SizedBox(height: 4),
+                  if (stock < 50)
+                    const Text(
+                      'Poco stock',
+                      style: TextStyle(
+                        color: Colors.orange,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  else
+                    Text('Stock: $stock'),
+                ],
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '\$${price.toStringAsFixed(2)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.edit, size: 20),
+                      tooltip: 'Editar',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: onEdit,
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(Icons.delete, size: 20),
+                      tooltip: 'Eliminar',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: onDelete,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Vista de error con botón para reintentar
+class _ServerError extends StatelessWidget {
+  const _ServerError({required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.cloud_off, size: 64),
+          const SizedBox(height: 12),
+          const Text('Servidor no disponible'),
+          const SizedBox(height: 12),
+          ElevatedButton(onPressed: onRetry, child: const Text('Reintentar')),
+        ],
+      ),
+    );
+  }
+}
