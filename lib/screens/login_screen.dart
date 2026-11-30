@@ -5,6 +5,7 @@ import 'dart:async'; //3.1 importar timer
 import 'package:firebase_auth/firebase_auth.dart';
 import 'products_screen.dart';
 import 'signup_screen.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -178,6 +179,32 @@ void initState() {
     _isHandsUp?.change(_passwordFocusNode.hasFocus);
   });
 }
+
+  Future<void> _signInWithGoogle() async {
+    try {
+      final googleUser = await GoogleSignIn().signIn();
+      if (googleUser == null) return; // el usuario canceló
+
+      final googleAuth = await googleUser.authentication;
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      await FirebaseAuth.instance.signInWithCredential(credential);
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ProductsScreen()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo iniciar sesión con Google')),
+      );
+    }
+  }
   @override
   Widget build(BuildContext context) {
     // Obtiene el tamaño de la pantalla
@@ -328,6 +355,15 @@ void initState() {
                           style: TextStyle(color: Colors.white),
                         ),
                 ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.g_mobiledata, size: 28),
+                  label: const Text('Continuar con Google'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                  ),
+                  onPressed: _signInWithGoogle,
+                ),               
                 //¿no tienes cuenta? creala
                 const SizedBox(height: 20),
                 SizedBox(
