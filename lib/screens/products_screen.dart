@@ -4,6 +4,9 @@ import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'login_screen.dart';
 import 'settings_screen.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import '../services/storage_service.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -94,77 +97,126 @@ class _ProductsScreenState extends State<ProductsScreen> {
       text: isEdit ? product['stock'].toString() : '',
     );
 
+    XFile? picked;
+
     final saved = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(isEdit ? 'Editar producto' : 'Nuevo producto'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Nombre'),
-              ),
-              TextField(
-                controller: catCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'ID de categoría'),
-              ),
-              TextField(
-                controller: priceCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Precio'),
-              ),
-              TextField(
-                controller: stockCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Stock'),
-              ),
-  
-            ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(isEdit ? 'Editar producto' : 'Nuevo producto'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Vista previa: la foto elegida, o la actual del producto
+                SizedBox(
+                  width: 120,
+                  height: 120,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: picked != null
+                        ? Image.file(File(picked!.path), fit: BoxFit.cover)
+                        : (isEdit && product['imageUrl'] != null)
+                            ? Image.network(
+                                product['imageUrl'].toString(),
+                                fit: BoxFit.cover,
+                                errorBuilder: (c, e, s) =>
+                                    const Icon(Icons.image_not_supported),
+                              )
+                            : const Icon(Icons.image, size: 48),
+                  ),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.photo_library),
+                  label: const Text('Elegir foto'),
+                  onPressed: () async {
+                    final x = await ImagePicker().pickImage(
+                      source: ImageSource.gallery,
+                      imageQuality: 80,
+                    );
+                    if (x != null) {
+                      setDialogState(() => picked = x);
+                    }
+                  },
+                ),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nombre'),
+                ),
+                TextField(
+                  controller: catCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'ID de categoría'),
+                ),
+                TextField(
+                  controller: priceCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Precio'),
+                ),
+                TextField(
+                  controller: stockCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Stock'),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                final categoryId = int.tryParse(catCtrl.text.trim());
+                final price = double.tryParse(priceCtrl.text.trim());
+                final stock = int.tryParse(stockCtrl.text.trim());
+
+                if (name.isEmpty ||
+                    categoryId == null ||
+                    price == null ||
+                    stock == null) {
+                  _showMessage('Revisa nombre, categoría, precio y stock');
+                  return;
+                }
+
+                // Por defecto conserva la foto actual (o null si es nuevo)
+                String? imageUrl =
+                    isEdit ? product['imageUrl'] as String? : null;
+
+                // Si eligió una foto nueva, primero la sube
+                if (picked != null) {
+                  _showMessage('Subiendo imagen...');
+                  try {
+                    imageUrl = await uploadProductImage(picked!);
+                  } catch (_) {
+                    _showMessage('No se pudo subir la imagen');
+                    return;
+                  }
+                }
+
+                final body = <String, dynamic>{
+                  'name': name,
+                  'categoryId': categoryId,
+                  'price': price,
+                  'stock': stock,
+                  'active': isEdit ? (product['active'] ?? true) : true,
+                  'imageUrl': imageUrl,
+                };
+
+                final id = isEdit ? product['productId'] as int : null;
+                final ok = await _sendProduct(id, body);
+                if (ok && dialogContext.mounted) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final name = nameCtrl.text.trim();
-              final categoryId = int.tryParse(catCtrl.text.trim());
-              final price = double.tryParse(priceCtrl.text.trim());
-              final stock = int.tryParse(stockCtrl.text.trim());
-
-              if (name.isEmpty ||
-                  categoryId == null ||
-                  price == null ||
-                  stock == null) {
-                _showMessage('Revisa nombre, categoría, precio y stock');
-                return;
-              }
-
-              
-              final body = <String, dynamic>{
-                'name': name,
-                'categoryId': categoryId,
-                'price': price,
-                'stock': stock,
-                'active': isEdit ? (product['active'] ?? true) : true,
-                'imageUrl': isEdit ? product['imageUrl'] : null,
-              };
-
-              final id = isEdit ? product['productId'] as int : null;
-              final ok = await _sendProduct(id, body);
-              if (ok && dialogContext.mounted) {
-                Navigator.pop(dialogContext, true);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
       ),
     );
 
