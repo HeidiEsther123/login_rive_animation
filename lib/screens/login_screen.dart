@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'products_screen.dart';
 import 'signup_screen.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -205,6 +206,31 @@ void initState() {
       );
     }
   }
+  Future<void> _signInWithFacebook() async {
+    try {
+      final result = await FacebookAuth.instance.login(
+        permissions: ['email', 'public_profile'],
+      );
+      if (result.status != LoginStatus.success) return;
+
+      final credential = FacebookAuthProvider.credential(
+        result.accessToken!.tokenString,
+      );
+      await FirebaseAuth.instance.signInWithCredential(credential);
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ProductsScreen()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo iniciar sesión con Facebook')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Obtiene el tamaño de la pantalla
@@ -363,7 +389,16 @@ void initState() {
                     minimumSize: const Size(double.infinity, 50),
                   ),
                   onPressed: _signInWithGoogle,
-                ),               
+                ),  
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.facebook),
+                  label: const Text('Continuar con Facebook'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                  ),
+                  onPressed: _signInWithFacebook,
+                ),             
                 //¿no tienes cuenta? creala
                 const SizedBox(height: 20),
                 SizedBox(

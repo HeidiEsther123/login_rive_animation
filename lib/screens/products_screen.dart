@@ -273,7 +273,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Productos de Spring Boot'),
+        title: const Text('Productos Spring Boot'),
         actions: [
           IconButton(
             icon: const Icon(Icons.account_circle),
